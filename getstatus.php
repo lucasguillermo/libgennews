@@ -1,40 +1,19 @@
 <?php
+declare(strict_types=1);
 
-# Kaldes med een parameter
-#    md5=              Som skal hentes
+require_once __DIR__ . '/lib.php';
 
-$downloaddir = '/Users/mortenb/Downloads';
-$logdir = dirname(__FILE__) . '/logs';
-
-// Sanity check
-if (!is_dir($logdir)) {
-    error_log ('Getstatus.php: Intet logdir: ' . $logdir);
-    header("HTTP/1.0 410 Fucked");
-    exit();
-}
-if (!isset($_GET['md5'])) {
-    error_log ('Getstatus.php: Kaldet uden sunde argumenter');
-    header("HTTP/1.0 410 Fucked");
-    exit();
-}
-$md5 = $_GET['md5'];
-$logfile = $logdir.'/'.$md5.'.log';
-
-if (!file_exists($logfile)) {
-    echo 'Log findes ikke: ' . $logfile;
-    exit();
+$md5 = $_GET['md5'] ?? '';
+if (!is_string($md5) || !is_valid_md5($md5)) {
+    fail_request(400, 'Invalid MD5');
 }
 
-$logfiletxt = file_get_contents($logfile);
-
-if (preg_match('/ saved \[\d+\/\d+\]/', $logfiletxt)) {
-    echo 'Saved!';
-} elseif (preg_match('/ERROR \d+/', $logfiletxt, $m)) {
-    echo $m[0];
-} elseif (preg_match('/(\d+%)[^%]+$/', $logfiletxt, $m)) {
-    echo 'Downloading ' . $m[1];
-} elseif (preg_match('/Saving to/', $logfiletxt)) {
-    echo "Downloading 0%";
+$logDir = log_directory();
+$logFile = rtrim($logDir, '/') . '/' . $md5 . '.log';
+if (!is_file($logFile) || !is_readable($logFile)) {
+    echo 'Log findes ikke';
+    exit;
 }
 
-?>
+$log = file_get_contents($logFile);
+echo $log === false ? 'Status unavailable' : parse_download_status($log);

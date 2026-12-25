@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/lib.php';
+
 if (isset($_GET['from'])) {
     $from = $_GET['from'];
 } else {
@@ -11,7 +13,17 @@ if (isset($_GET['to'])) {
     $to = date('Y-m-d');
 }
 
-$page = file_get_contents("http://libgen.org/json.php?fields=Author,Title,Year,Pages,Identifier,Language,Publisher,Extension,MD5,Filesize,Edition,Coverurl&mode=last&timefirst=$from&timelast=$to");
+$query = http_build_query([
+    'fields' => 'Author,Title,Year,Pages,Identifier,Language,Publisher,Extension,MD5,Filesize,Edition,Coverurl',
+    'mode' => 'last',
+    'timefirst' => $from,
+    'timelast' => $to,
+]);
+$context = stream_context_create(['http' => ['timeout' => 15]]);
+$page = file_get_contents(libgen_base_url() . '/json.php?' . $query, false, $context);
+if ($page === false) {
+    fail_request(502, 'Unable to load book data');
+}
 #file_put_contents('cache.json', $page);
 #$page = file_get_contents('cache.json');
 
@@ -75,14 +87,13 @@ for ($key = 0; $key < count($books); $key++) {
     }
 }
 
-usort ($books, function($a, $b) { return $a['score'] < $b['score']; });
+usort($books, function ($a, $b) { return $b['score'] <=> $a['score']; });
 
 echo "<!doctype html>\n";
 echo "<head>\n";
 echo "<meta charset=\"utf-8\" />\n";
 echo "<title>Libgen News</title>";
-echo "<link rel=\"icon\" href=\"favicon.png\"/>\n";
-echo "<link rel=\"apple-touch-icon\" href=\"favicon.png\"/>\n";
+echo "<link rel=\"icon\" href=\"favicon.ico\"/>\n";
 echo "<link rel=\"stylesheet\" href=\"styles.css\" />\n";
 echo "<script src=\"/lib/jQuery/jquery-2.1.3.min.js\"></script>\n";
 echo "<script src=\"script.js\"></script>\n";
@@ -92,10 +103,10 @@ echo "<table>";
 foreach ($books as $book) {
     if ($book['score'] > 50) {
         echo "<tr>";
-        echo '<td class="cover"><a href="http://www.amazon.com/s/ref=nb_sb_noss?url=search-alias%3Dstripbooks&field-keywords=' . $book['q'] . '"><img src="http://libgen.org/covers/' . $book['Coverurl'] . '"></a>';
+        echo '<td class="cover"><a href="https://www.amazon.com/s?i=stripbooks&field-keywords=' . urlencode($book['q']) . '"><img src="' . htmlspecialchars(libgen_base_url() . '/covers/' . ($book['Coverurl'] ?? ''), ENT_QUOTES, 'UTF-8') . '"></a>';
         echo '<td class="data' . (file_exists($logdir.'/'.$book['MD5'].'.log') ? ' 2getstatus' : '') . '">';
         echo '<div class="score">[' . htmlspecialchars($book['score']) . "]</div>";
-        echo '<div class="title"><a href="http://libgen.org/book/index.php?md5=' . $book['MD5'] . '">' . htmlspecialchars(strlen($book['Title']) > 130 ? substr($book['Title'],0,130)."..." : $book['Title']) . "</a></div>";
+        echo '<div class="title"><a href="' . htmlspecialchars(libgen_base_url() . '/book/index.php?md5=' . urlencode($book['MD5']), ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars(strlen($book['Title']) > 130 ? substr($book['Title'],0,130)."..." : $book['Title']) . "</a></div>";
         echo '<div class="author">' . htmlspecialchars(strlen($book['Author']) > 130 ? substr($book['Author'],0,130)."..." : $book['Author']) . "</div>";
         echo '<div class="publishereditionyear">';
         echo '<span class="publisher">' . htmlspecialchars($book['Publisher']) . "</span>";
