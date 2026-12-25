@@ -1,45 +1,46 @@
 <?php
+declare(strict_types=1);
 
-# Kaldes med to parametre
-#    md5=              Som skal hentes
-#    dest=             Filnavn som skal skrives
+require_once __DIR__ . '/lib.php';
 
-$downloaddir = '/Users/mortenb/Downloads/libgennews';
-$logdir = dirname(__FILE__) . '/logs';
-
-// Sanity check
-if (strpos(getenv('PATH'), '/usr/local/bin:') === false) putenv("PATH=/usr/local/bin:" . getenv('PATH'));     // hvis Apache ikke startes fra mit env kender den ikke mine paths (fx Brew)
-if (empty(shell_exec("which wget"))) {
-    error_log ('Down.php: Mangler wget');
-    header("HTTP/1.0 410 Fucked");
-    exit();
+$md5 = $_GET['md5'] ?? '';
+$dest = is_string($_GET['dest'] ?? null) ? safe_destination($_GET['dest']) : '';
+if (!is_string($md5) || !is_valid_md5($md5)) {
+    fail_request(400, 'Invalid MD5');
 }
-if (!is_dir($downloaddir)) {
-    mkdir($downloaddir);
-    if (!is_dir($downloaddir)) {
-        error_log ('Down.php: Intet downloaddir: ' . $downloaddir);
-        header("HTTP/1.0 410 Fucked");
-        exit();
-    }
-}
-if ((!isset($_GET['md5'])) or (!isset($_GET['dest']))) {
-    error_log ('Down.php: Kaldet uden sunde argumenter');
-    header("HTTP/1.0 410 Fucked");
-    exit();
-}
-$md5 = $_GET['md5'];
-$dest = preg_replace('/[\/\?":\n\t]/', "", $_GET['dest']);
-if (!is_dir($logdir)) {
-    mkdir ($logdir);
-    if (!is_writable($logdir)) {
-        error_log ('Down.php: Ballade med logdir: ' . $logdir);
-        header("HTTP/1.0 410 Fucked");
-        exit();
-    }
+if ($dest === '') {
+    fail_request(400, 'Invalid destination');
 }
 
-$destfile = $downloaddir.'/'.$dest;
-$logfile = $logdir.'/'.$md5.'.log';
-shell_exec("wget --continue --wait=60 --random-wait --retry-connrefused --background -o \"$logfile\" -O \"$destfile\" \"http://libgen.org/get.php?md5=$md5\"");
+$downloadDir = download_directory();
+$logDir = log_directory();
+if (!ensure_directory($downloadDir) || !ensure_directory($logDir)) {
+    fail_request(500, 'Download directories are not writable');
+}
 
-?>
+$wget = app_config('WGET_PATH', '/usr/bin/wget');
+if (!is_executable($wget)) {
+    fail_request(500, 'wget is unavailable');
+}
+
+$destFile = rtrim($downloadDir, '/') . '/' . $dest;
+$logFile = rtrim($logDir, '/') . '/' . $md5 . '.log';
+$url = libgen_base_url() . '/get.php?' . http_build_query(['md5' => $md5]);
+$command = [
+    $wget,
+    '--continue',
+    '--wait=60',
+    '--random-wait',
+    '--retry-connrefused',
+    '--background',
+    '-o',
+    $logFile,
+    '-O',
+    $destFile,
+    $url,
+];
+[,$stderr, $exitCode] = run_process($command, 5);
+if ($exitCode !== 0) {
+    error_log('down.php wget failed: ' . trim($stderr));
+    fail_request(502, 'Download could not be started');
+}

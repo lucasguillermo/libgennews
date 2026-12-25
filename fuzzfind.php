@@ -1,34 +1,29 @@
 <?php
+declare(strict_types=1);
 
-# Kaldes med en parameter
-#    term=              søgefeltet
+require_once __DIR__ . '/lib.php';
 
-setlocale(LC_ALL, 'da_DK.utf-8'); putenv('LC_ALL=da_DK.utf-8');      # sikrer at shell_exec kan modtage non-ASCII-tegn fra Python-script
-
-$fuzzfindpy = '/Users/mortenb/Documents/bin/fuzzfind.py';
-$ebooksdir = '/Users/mortenb/Documents/eBooks';
-
-// Sanity check
-if (!file_exists($fuzzfindpy)) {
-    error_log ('fuzzfind.php: Mangler fuzzfind.py');
-    header("HTTP/1.0 410 Fucked");
-    exit();
-}
-if ((!isset($_GET['term'])) or (preg_match('/[\n\t"]/', $_GET['term']))) {
-    error_log ('fuzzfind.php: Bad input til fuzzfind.php');
-    header("HTTP/1.0 410 Fucked");
-    exit();
+$term = $_GET['term'] ?? '';
+$ebooks = app_config('EBOOKS_DIR', app_root() . '/ebooks');
+if (!is_string($term) || !is_valid_search_term($term)) {
+    fail_request(400, 'Invalid search term');
 }
 
-$exec_line = $fuzzfindpy . ' -s "' . $_GET['term'] . '" "' . $ebooksdir . '"';
-error_log ('fuzzfind.php: ' . $exec_line);
-$svar = shell_exec($exec_line);
-if (!$svar) {
-    error_log ('fuzzfind.php: Bad output fra isbn.py');
-    header("HTTP/1.0 410 Fucked");
-    exit();
-} else {
-    echo ($svar);
+$script = app_config('FUZZ_FIND_PY_PATH');
+if ($script === '') {
+    fail_request(404, 'Fuzzy search is not configured');
+}
+if (!is_file($script) || !is_readable($script)) {
+    fail_request(500, 'Fuzzy search utility is unavailable');
+}
+if (!is_dir($ebooks)) {
+    fail_request(500, 'Ebook directory is unavailable');
 }
 
-?>
+$python = app_config('FUZZ_FIND_PYTHON', 'python3');
+[$stdout, $stderr, $exitCode] = run_process([$python, $script, '-s', $term, $ebooks], 30);
+if ($exitCode !== 0) {
+    error_log('fuzzfind.php process failed: ' . trim($stderr));
+    fail_request(502, 'Fuzzy search failed');
+}
+echo $stdout;

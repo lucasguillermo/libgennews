@@ -1,29 +1,26 @@
 <?php
+declare(strict_types=1);
 
-# Kaldes med en parameter
-#    isbn=              ISBN-nummer som slås op vha isbn.py
+require_once __DIR__ . '/lib.php';
 
-$isbnpy = '/Users/mortenb/Documents/bin/isbn.py';
-
-// Sanity check
-if (!file_exists($isbnpy)) {
-    error_log ('Lookup.php: Mangler isbn.py');
-    header("HTTP/1.0 410 Fucked");
-    exit();
-}
-if ((!isset($_GET['isbn'])) or (!preg_match('/^[-0-9a-zA-Z]+$/', $_GET['isbn']))) {
-    error_log ('Lookup.php: Bad input til lookup.php');
-    header("HTTP/1.0 410 Fucked");
-    exit();
+$isbn = $_GET['isbn'] ?? '';
+if (!is_string($isbn) || !is_valid_lookup_term($isbn)) {
+    fail_request(400, 'Invalid ISBN');
 }
 
-exec ($isbnpy . ' ' . $_GET['isbn'], $svar, $errorcode);
-if ($errorcode == 1) {
-    error_log ('Lookup.php: Bad output fra isbn.py');
-    header("HTTP/1.0 410 Fucked");
-    exit();
-} else {
-    echo ($svar[0]);
+$script = app_config('ISBN_PY_PATH');
+if ($script === '') {
+    fail_request(404, 'ISBN lookup is not configured');
+}
+if (!is_file($script) || !is_readable($script)) {
+    fail_request(500, 'ISBN lookup utility is unavailable');
 }
 
-?>
+$python = app_config('ISBN_PYTHON', 'python3');
+[$stdout, $stderr, $exitCode] = run_process([$python, $script, $isbn], 15);
+if ($exitCode !== 0) {
+    error_log('lookup.php process failed: ' . trim($stderr));
+    fail_request(502, 'ISBN lookup failed');
+}
+
+echo trim((string) explode("\n", $stdout, 2)[0]);
